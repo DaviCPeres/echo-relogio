@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relógio</title>
+<style>
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #101418; cursor: none; }
+body { position: relative; width: 100vw; height: 100vh; }
+#wall { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-position: center center; background-size: cover; background-repeat: no-repeat; }
+#escuro { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0); }
+#cena { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.el { position: absolute; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; }
+</style>
+</head>
+<body>
+<div id="wall"></div>
+<div id="escuro"></div>
+<div id="cena"></div>
+<script>
+var CONFIG_INICIAL = /*CONFIG*/{"versao":3,"wallpaper":"","corFundo":"#101418","escurecer":25,"formato24h":true,"focoX":50,"focoY":50,"elementos":[{"id":"hora","visivel":true,"x":50,"y":44,"tamanho":30,"cor":"#FFFFFF","fonte":"Montserrat","negrito":true,"sombra":true,"segundos":false},{"id":"data","visivel":true,"x":50,"y":70,"tamanho":7,"cor":"#FFFFFF","fonte":"Montserrat","negrito":false,"sombra":true,"formato":"longo"},{"id":"semana","visivel":false,"x":50,"y":18,"tamanho":6,"cor":"#FFFFFF","fonte":"Montserrat","negrito":false,"sombra":true}]}/*FIM*/;
+
+var PADRAO = {
+  versao: 0, wallpaper: "", corFundo: "#101418", escurecer: 25, formato24h: true, focoX: 50, focoY: 50,
+  elementos: [
+    { id: "hora", visivel: true, x: 50, y: 44, tamanho: 30, cor: "#FFFFFF", fonte: "Montserrat", negrito: true, sombra: true, segundos: false },
+    { id: "data", visivel: true, x: 50, y: 70, tamanho: 7, cor: "#FFFFFF", fonte: "Montserrat", negrito: false, sombra: true, formato: "longo" },
+    { id: "semana", visivel: false, x: 50, y: 18, tamanho: 6, cor: "#FFFFFF", fonte: "Montserrat", negrito: false, sombra: true }
+  ]
+};
+
+var DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+var MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+var MESES_ABREV = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."];
+/* Fontes que só existem em peso 400 no Google Fonts */
+var SO_REGULAR = { "Bebas Neue": true };
+
+var cfg = CONFIG_INICIAL || PADRAO;
+var elementosDom = [];
+var fontesCarregadas = "";
+var modoEditor = /[?&]editor=1/.test(window.location.search || "");
+var emArquivo = (window.location.protocol === "file:");
+var ultimoSucesso = new Date().getTime();
+
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+function formatarHora(d, h24, segundos) {
+  var s;
+  if (h24) {
+    s = pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  } else {
+    var h = d.getHours() % 12;
+    if (h === 0) { h = 12; }
+    s = h + ":" + pad2(d.getMinutes());
+  }
+  if (segundos) { s += ":" + pad2(d.getSeconds()); }
+  if (!h24) { s += (d.getHours() < 12 ? " AM" : " PM"); }
+  return s;
+}
+
+function formatarSemana(d) {
+  var s = DIAS[d.getDay()];
+  return s.charAt(0).toUpperCase() + s.substring(1);
+}
+
+function formatarData(d, formato) {
+  var dia = d.getDate();
+  var m = d.getMonth();
+  if (formato === "curto") { return pad2(dia) + "/" + pad2(m + 1) + "/" + d.getFullYear(); }
+  if (formato === "medio") { return dia + " de " + MESES_ABREV[m] + " de " + d.getFullYear(); }
+  if (formato === "semdia") { return dia + " de " + MESES[m]; }
+  return DIAS[d.getDay()] + ", " + dia + " de " + MESES[m];
+}
+
+function textoDe(el, d) {
+  if (el.id === "hora") { return formatarHora(d, cfg.formato24h !== false, !!el.segundos); }
+  if (el.id === "data") { return formatarData(d, el.formato); }
+  if (el.id === "semana") { return formatarSemana(d); }
+  return "";
+}
+
+function corSegura(c, padrao) {
+  return (typeof c === "string" && /^#[0-9a-fA-F]{3,8}$/.test(c)) ? c : padrao;
+}
+
+function nomeFonteSeguro(n) {
+  return String(n || "Montserrat").replace(/[^A-Za-z0-9 ]/g, "");
+}
+
+function carregarFontes() {
+  var nomes = [];
+  var i, j, f, achou;
+  for (i = 0; i < cfg.elementos.length; i++) {
+    if (!cfg.elementos[i].visivel) { continue; }
+    f = nomeFonteSeguro(cfg.elementos[i].fonte);
+    achou = false;
+    for (j = 0; j < nomes.length; j++) { if (nomes[j] === f) { achou = true; } }
+    if (!achou) { nomes.push(f); }
+  }
+  nomes.sort();
+  var partes = [];
+  for (i = 0; i < nomes.length; i++) {
+    var p = "family=" + nomes[i].replace(/ /g, "+");
+    if (!SO_REGULAR[nomes[i]]) { p += ":wght@400;700"; }
+    partes.push(p);
+  }
+  var href = partes.length ? "https://fonts.googleapis.com/css2?" + partes.join("&") + "&display=swap" : "";
+  if (href === fontesCarregadas) { return; }
+  fontesCarregadas = href;
+  if (!href) { return; }
+  var link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = href;
+  document.getElementsByTagName("head")[0].appendChild(link);
+}
+
+function render() {
+  var cena = document.getElementById("cena");
+  var wall = document.getElementById("wall");
+  var escuro = document.getElementById("escuro");
+  var i;
+  document.body.style.backgroundColor = corSegura(cfg.corFundo, "#101418");
+  document.documentElement.style.backgroundColor = corSegura(cfg.corFundo, "#101418");
+  if (cfg.wallpaper) {
+    wall.style.backgroundImage = "url(" + cfg.wallpaper + "?v=" + cfg.versao + ")";
+  } else {
+    wall.style.backgroundImage = "none";
+  }
+  var esc = Number(cfg.escurecer) || 0;
+  escuro.style.background = "rgba(0,0,0," + (esc / 100) + ")";
+
+  while (cena.firstChild) { cena.removeChild(cena.firstChild); }
+  elementosDom = [];
+  for (i = 0; i < cfg.elementos.length; i++) {
+    var e = cfg.elementos[i];
+    if (!e.visivel) { continue; }
+    var div = document.createElement("div");
+    div.className = "el";
+    div.style.left = e.x + "%";
+    div.style.top = e.y + "%";
+    div.style.fontSize = e.tamanho + "vh";
+    div.style.color = corSegura(e.cor, "#FFFFFF");
+    div.style.fontFamily = "'" + nomeFonteSeguro(e.fonte) + "', 'Segoe UI', Arial, sans-serif";
+    div.style.fontWeight = e.negrito ? "700" : "400";
+    if (e.sombra) { div.style.textShadow = "0 0.02em 0.08em rgba(0,0,0,.6)"; }
+    if (e.id === "hora") { div.style.fontVariantNumeric = "tabular-nums"; }
+    if (modoEditor) { div.style.outline = "1px dashed rgba(0,160,255,.8)"; }
+    cena.appendChild(div);
+    elementosDom.push({ el: e, div: div });
+  }
+  carregarFontes();
+  atualizarTextos();
+}
+
+function atualizarTextos() {
+  var d = new Date();
+  var i;
+  for (i = 0; i < elementosDom.length; i++) {
+    var t = textoDe(elementosDom[i].el, d);
+    if (elementosDom[i].ultimo !== t) {
+      elementosDom[i].div.textContent = t;
+      elementosDom[i].ultimo = t;
+    }
+  }
+}
+
+function tique() {
+  atualizarTextos();
+  var ms = 1000 - (new Date().getMilliseconds());
+  setTimeout(tique, ms + 5);
+}
+
+function aplicarConfig(novo) {
+  if (!novo || !novo.elementos || !novo.elementos.length) { return; }
+  if (novo.versao === cfg.versao) { return; }
+  cfg = novo;
+  render();
+}
+
+function buscarConfig() {
+  if (emArquivo) { return; }
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open("GET", "config.json?t=" + new Date().getTime(), true);
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) { return; }
+      if (xhr.status === 200) {
+        ultimoSucesso = new Date().getTime();
+        try { aplicarConfig(JSON.parse(xhr.responseText)); } catch (e) { }
+      }
+    };
+    xhr.send(null);
+  } catch (e2) { }
+}
+
+function tentarTelaCheia() {
+  try {
+    var el = document.documentElement;
+    var f = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+    if (f) { f.call(el); }
+  } catch (e) { }
+}
+
+function iniciar() {
+  render();
+  tique();
+  buscarConfig();
+  setInterval(buscarConfig, 120000);
+  // Recarrega a cada 6 h para se recuperar de travamentos, mas só se a internet
+  // estiver funcionando (senão a tela ficaria com página de erro).
+  setInterval(function () {
+    if (emArquivo || new Date().getTime() - ultimoSucesso < 5 * 60 * 1000) { window.location.reload(); }
+  }, 6 * 60 * 60 * 1000);
+
+  document.addEventListener("dblclick", tentarTelaCheia, false);
+  var ultimoToque = 0;
+  document.addEventListener("touchend", function () {
+    var agora = new Date().getTime();
+    if (agora - ultimoToque < 400) { tentarTelaCheia(); }
+    ultimoToque = agora;
+  }, false);
+}
+
+iniciar();
+</script>
+</body>
+</html>
